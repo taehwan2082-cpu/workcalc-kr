@@ -90,7 +90,10 @@ def layout(
         ("wh", "/weekly-holiday/", "주휴수당"),
         ("sv", "/severance/", "퇴직금"),
         ("ue", "/unemployment/", "실업급여"),
-        ("ft", "/freelancer-tax/", "3.3%·4대보험"),
+        ("ft", "/freelancer-tax/", "3.3%"),
+        ("al", "/annual-leave/", "연차수당"),
+        ("ns", "/net-salary/", "실수령액"),
+        ("br", "/brokerage/", "중개보수"),
     ]
     nav_html = "".join(
         f'<a href="{href}" class="{"active" if key == active_nav else ""}">{label}</a>'
@@ -262,6 +265,73 @@ def ft_calc_widget(default_monthly: int = 2000000) -> str:
     </div>"""
 
 
+def al_calc_widget(default_monthly: int = 2500000, default_days: int = 5) -> str:
+    return f"""
+    <div class="card">
+      <div class="calc-grid">
+        <div class="field">
+          <label for="al-monthly">월 통상임금 (원)</label>
+          <input id="al-monthly" type="number" min="0" step="10000" value="{default_monthly}" />
+        </div>
+        <div class="field">
+          <label for="al-days">미사용 연차 일수 (일)</label>
+          <input id="al-days" type="number" min="0" step="0.5" value="{default_days}" />
+        </div>
+        <div class="field">
+          <label for="al-hours">1일 소정근로시간 (시간)</label>
+          <input id="al-hours" type="number" min="1" max="8" step="1" value="8" />
+        </div>
+      </div>
+      <button type="button" class="btn" onclick="calcAnnualLeave()">연차수당 계산하기</button>
+      <div id="al-result" class="calc-result"></div>
+    </div>"""
+
+
+def ns_calc_widget(default_annual: int = 40000000, default_nontax: int = 200000) -> str:
+    return f"""
+    <div class="card">
+      <div class="calc-grid">
+        <div class="field">
+          <label for="ns-annual">연봉 (세전, 원)</label>
+          <input id="ns-annual" type="number" min="0" step="1000000" value="{default_annual}" />
+        </div>
+        <div class="field">
+          <label for="ns-nontax">월 비과세액 (식대 등, 원)</label>
+          <input id="ns-nontax" type="number" min="0" step="10000" value="{default_nontax}" />
+        </div>
+      </div>
+      <button type="button" class="btn" onclick="calcNetSalary()">월 실수령액 계산하기</button>
+      <div id="ns-result" class="calc-result"></div>
+    </div>"""
+
+
+def br_calc_widget(default_type: str = "lease", default_price: int = 200000000, default_monthly: int = 0) -> str:
+    def sel(val: str) -> str:
+        return " selected" if val == default_type else ""
+    return f"""
+    <div class="card">
+      <div class="calc-grid">
+        <div class="field">
+          <label for="br-type">거래 유형</label>
+          <select id="br-type">
+            <option value="lease"{sel("lease")}>전세 · 월세 (임대차)</option>
+            <option value="sale"{sel("sale")}>매매 · 교환</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="br-price">매매가 또는 보증금 (원)</label>
+          <input id="br-price" type="number" min="0" step="10000000" value="{default_price}" />
+        </div>
+        <div class="field">
+          <label for="br-monthly">월세 (전세·매매는 0, 원)</label>
+          <input id="br-monthly" type="number" min="0" step="50000" value="{default_monthly}" />
+        </div>
+      </div>
+      <button type="button" class="btn" onclick="calcBrokerage()">중개보수 상한 계산하기</button>
+      <div id="br-result" class="calc-result"></div>
+    </div>"""
+
+
 # =====================================================================
 # 페이지 데이터 정의 (허브 + 상황별 스포크 + 신뢰 페이지)
 # =====================================================================
@@ -292,6 +362,88 @@ FT_CASES = [
     (2000000, "200m", "월 200만 원", "최저임금 전후 월 소득 구간입니다. 3.3%와 4대보험의 월 공제 차이는 약 13만 원 수준이지만, 장기적으로는 퇴직금·실업급여·건강보험 피부양자/지역가입 차이를 함께 봐야 합니다."),
     (3000000, "300m", "월 300만 원", "직장인 초중반 및 전업 프리랜서 소득 구간입니다. 3.3% 공제는 99,000원, 2026년 4대보험(근로자 부담, 소득세 별도)은 약 29만 원대로 차이가 커집니다."),
 ]
+
+AL_CASES = [
+    (3, "3d", "미사용 연차 3일", "퇴사 전이나 연말 정산 시 가장 자주 남는 소량 연차 구간입니다. 1일 8시간 근무 기준 통상시급 × 8 × 3일로 계산합니다."),
+    (5, "5d", "미사용 연차 5일", "근로기준법상 1년 미만 신입 또는 반년 이상 잔여 연차가 남았을 때 자주 조회하는 5일 정산 구간입니다."),
+    (10, "10d", "미사용 연차 10일", "1년 근속 후 발생하는 연차 15일 중 5일만 쓰고 10일이 남았을 때의 예상 수당입니다. 수당 금액이 월급의 1/3을 넘는 경우도 많습니다."),
+    (15, "15d", "미사용 연차 15일", "연차를 전혀 사용하지 않았을 때의 법정 기본 15일치 수당입니다. 다만 회사가 적법하게 연차사용촉진제도를 시행한 경우 지급 의무가 달라집니다."),
+]
+
+NS_CASES = [
+    (30000000, "3000", "연봉 3,000만 원", "사회초년생·신입 구간에서 가장 많이 찾는 연봉입니다. 비과세 식대(월 20만 원) 적용 시 세금과 4대보험 부담이 소폭 줄어듭니다."),
+    (40000000, "4000", "연봉 4,000만 원", "직장인 평균 초중반 연봉 구간입니다. 월 세전 333만 원대에서 2026년 4대보험(국민연금 4.75% 등)과 간이 소득세가 공제됩니다."),
+    (50000000, "5000", "연봉 5,000만 원", "대리~과장급 또는 경력 이직 시 가장 많이 비교하는 연봉 구간입니다. 과세표준 구간에 따라 근로소득세 체감이 커집니다."),
+    (60000000, "6000", "연봉 6,000만 원", "월 세전 500만 원 기준 연봉입니다. 비과세 식대·차량유지비 유무에 따라 실수령액이 월 수만 원 이상 차이 날 수 있습니다."),
+    (80000000, "8000", "연봉 8,000만 원", "고연봉·시니어 구간으로 소득세 비중이 크게 올라갑니다. 연말정산 세액공제(연금저축·IRP 등) 활용 효과가 큽니다."),
+]
+
+BR_CASES = [
+    ("lease", 100000000, "lease-100m", "전세 1억 원", "주택 임대차 1억~6억 미만 구간 상한요율 0.3%가 적용되는 대표 기준입니다. 상한 중개보수는 30만 원(부가세 별도)입니다."),
+    ("lease", 200000000, "lease-200m", "전세 2억 원", "신혼부부·1~2인 가구 전세에서 가장 흔한 금액대입니다. 상한요율 0.3% 기준 60만 원(부가세 별도) 이내에서 협의합니다."),
+    ("lease", 300000000, "lease-300m", "전세 3억 원", "수도권 중소형 아파트 전세 주요 구간입니다. 상한요율 0.3% 기준 최대 90만 원(부가세 별도)입니다."),
+    ("sale", 300000000, "sale-300m", "매매 3억 원", "주택 매매 2억~9억 미만 구간 상한요율 0.4%가 적용됩니다. 최대 중개보수는 120만 원(부가세 별도)입니다."),
+    ("sale", 500000000, "sale-500m", "매매 5억 원", "실수요 아파트 매매에서 가장 많이 검색하는 구간입니다. 상한요율 0.4% 기준 최대 200만 원(부가세 별도)입니다."),
+]
+
+
+def est_monthly_tax_py(taxable: float) -> float:
+    annual = max(0.0, taxable * 12)
+    if annual <= 5000000:
+        emp = annual * 0.7
+    elif annual <= 15000000:
+        emp = 3500000 + (annual - 5000000) * 0.4
+    elif annual <= 45000000:
+        emp = 7500000 + (annual - 15000000) * 0.15
+    elif annual <= 100000000:
+        emp = 12000000 + (annual - 45000000) * 0.05
+    else:
+        emp = min(20000000.0, 14750000 + (annual - 100000000) * 0.02)
+    base = max(0.0, annual - emp - 1500000)
+    if base <= 14000000:
+        tax = base * 0.06
+    elif base <= 50000000:
+        tax = 840000 + (base - 14000000) * 0.15
+    elif base <= 88000000:
+        tax = 6240000 + (base - 50000000) * 0.24
+    elif base <= 150000000:
+        tax = 15360000 + (base - 88000000) * 0.35
+    else:
+        tax = 37060000 + (base - 150000000) * 0.38
+    credit = tax * 0.55 if tax <= 1300000 else 715000 + (tax - 1300000) * 0.3
+    cap = 740000 if annual <= 33000000 else (660000 if annual <= 70000000 else 500000)
+    return max(0.0, tax - min(credit, cap)) / 12
+
+
+def brokerage_fee_py(btype: str, amount: int) -> tuple[float, float, int | None]:
+    if btype == "sale":
+        if amount < 50000000:
+            r, lim = 0.006, 250000
+        elif amount < 200000000:
+            r, lim = 0.005, 800000
+        elif amount < 900000000:
+            r, lim = 0.004, None
+        elif amount < 1200000000:
+            r, lim = 0.005, None
+        elif amount < 1500000000:
+            r, lim = 0.006, None
+        else:
+            r, lim = 0.007, None
+    else:
+        if amount < 50000000:
+            r, lim = 0.005, 200000
+        elif amount < 100000000:
+            r, lim = 0.004, 300000
+        elif amount < 600000000:
+            r, lim = 0.003, None
+        elif amount < 1200000000:
+            r, lim = 0.004, None
+        elif amount < 1500000000:
+            r, lim = 0.005, None
+        else:
+            r, lim = 0.006, None
+    raw = amount * r
+    return (min(raw, lim) if lim else raw), r, lim
 
 
 def build_all() -> list[str]:
@@ -353,7 +505,7 @@ def build_all() -> list[str]:
     </section>
 
     <section class="section">
-      <h2>4대 핵심 계산기</h2>
+      <h2>7대 핵심 계산기</h2>
       <div class="grid-2">
         <a class="link-card" href="/weekly-holiday/">
           <span class="kicker">알바·단시간</span>
@@ -375,6 +527,21 @@ def build_all() -> list[str]:
           <h3>프리랜서 3.3% vs 4대보험 비교</h3>
           <p>월 100·200·300만 원 소득 구간별 3.3% 원천징수와 4대보험 실수령액을 나란히 비교합니다.</p>
         </a>
+        <a class="link-card" href="/annual-leave/">
+          <span class="kicker">직장인·연차</span>
+          <h3>연차수당 계산기 & 일수별 기준표</h3>
+          <p>미사용 연차 3·5·10·15일 정산 시 월 통상임금 구간별 예상 수당을 바로 확인합니다.</p>
+        </a>
+        <a class="link-card" href="/net-salary/">
+          <span class="kicker">급여·실수령</span>
+          <h3>연봉·월급 실수령액 계산기 (2026)</h3>
+          <p>연봉 3,000만~8,000만 원 구간별 2026년 4대보험과 간이 소득세 공제 후 실수령액을 계산합니다.</p>
+        </a>
+        <a class="link-card" href="/brokerage/">
+          <span class="kicker">부동산·주거</span>
+          <h3>주택 부동산 중개보수(복비) 계산기</h3>
+          <p>전세 1~3억, 매매 3~5억 등 거래금액별 법정 상한요율·한도액·부가세 포함 금액을 확인합니다.</p>
+        </a>
       </div>
     </section>
 
@@ -382,13 +549,14 @@ def build_all() -> list[str]:
       <h2>자주 찾는 상황별 기준표 바로가기</h2>
       {pill_links([
           ("주 15시간 알바 주휴수당", "최저시급 월급·주휴 합계표", "/weekly-holiday/15h/"),
-          ("주 20시간 알바 주휴수당", "월 60시간 이상 가입 체크", "/weekly-holiday/20h/"),
-          ("근속 1년 퇴직금 표", "365일 기준 월급별 금액", "/severance/1y/"),
           ("근속 2년 퇴직금 표", "계약 만료·이직자 확인용", "/severance/2y/"),
           ("50세 미만 1~3년 실업급여", "150일 수급 예상액", "/unemployment/under50-1to3y/"),
-          ("50세 이상 10년+ 실업급여", "최장 270일 수급 예상액", "/unemployment/over50-10plus/"),
           ("월 200만 원 3.3% vs 4대보험", "실수령액 차이 정밀 비교", "/freelancer-tax/200m/"),
-          ("월 300만 원 3.3% vs 4대보험", "항목별 공제 내역 비교", "/freelancer-tax/300m/"),
+          ("미사용 연차 10일 수당", "월급별 세전 정산액", "/annual-leave/10d/"),
+          ("연봉 4,000만 원 실수령액", "2026 4대보험 반영", "/net-salary/4000/"),
+          ("연봉 5,000만 원 실수령액", "공제 항목별 상세표", "/net-salary/5000/"),
+          ("전세 2억 중개보수(복비)", "상한 0.3% · 60만 원", "/brokerage/lease-200m/"),
+          ("매매 5억 중개보수(복비)", "상한 0.4% · 200만 원", "/brokerage/sale-500m/"),
       ])}
     </section>
     """
@@ -813,7 +981,284 @@ def build_all() -> list[str]:
             extra_head=faq_s,
         ))
 
-    # ---------------- 6) 애드센스 필수 신뢰 페이지 3장 ----------------
+    # ---------------- 6) 연차수당 허브 + 4개 스포크 ----------------
+    al_rows = ""
+    for d, slug, label, _ in AL_CASES:
+        al_rows += (
+            f'<tr><td><a href="/annual-leave/{slug}/"><strong>{e(label)}</strong></a></td>'
+            f'<td class="num">{won((RATES["min_monthly_209"]/209)*8*d)}</td>'
+            f'<td class="num">{won((3000000/209)*8*d)}</td>'
+            f'<td class="num">{won((4000000/209)*8*d)}</td></tr>'
+        )
+    al_faq_h, al_faq_s = faq_html_and_schema([
+        ("연차수당 계산 기준 시급은 어떻게 구하나요?", "기본급과 고정수당을 합친 월 통상임금을 209시간(주 40시간 기준)으로 나눈 통상시급에 1일 소정근로시간(보통 8시간)과 미사용 연차일수를 곱합니다."),
+        ("회사가 연차사용촉진제도를 쓰면 수당을 못 받나요?", "근로기준법상 절차를 모두 지켜 서면으로 사용을 촉진했다면 미사용 연차수당 지급 의무가 면제될 수 있습니다. 다만 구두 안내만 한 경우는 인정되지 않습니다."),
+    ])
+    save("/annual-leave/", layout(
+        path="/annual-leave/",
+        title="2026 연차수당 계산기 & 미사용 일수별 정산표",
+        description="2026년 통상임금(월 209시간 기준)으로 미사용 연차 3일, 5일, 10일, 15일 수당을 계산하고 월급별 비교표를 제공합니다.",
+        active_nav="al",
+        body=f"""
+        {breadcrumb([("홈", "/"), ("연차수당 계산기", "/annual-leave/")])}
+        <div class="page-head">
+          <h1>2026 연차수당 계산기 & 미사용 일수별 정산표</h1>
+          <p>월 통상임금과 미사용 연차일수를 입력하면 세전 예상 연차수당을 바로 계산합니다.</p>
+          <div class="meta-line">기준: 주 40시간 · 월 209시간 통상시급 간편 산식 · 업데이트 {SITE['updated']}</div>
+        </div>
+        {al_calc_widget(2500000, 5)}
+        <section class="section">
+          <h2>미사용 연차일수별 예상 수당 요약표 (1일 8시간 기준)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>미사용 일수</th><th class="num">월 215.7만(최저)</th><th class="num">월 300만</th><th class="num">월 400만</th></tr></thead>
+              <tbody>{al_rows}</tbody>
+            </table>
+          </div>
+        </section>
+        <section class="section">
+          <h2>일수별 상세 정산표 보기</h2>
+          {pill_links([(label, "월급 구간별 세전 연차수당", f"/annual-leave/{slug}/") for _, slug, label, _ in AL_CASES])}
+        </section>
+        {al_faq_h}
+        """,
+        extra_head=al_faq_s,
+    ))
+
+    for d, slug, label, note in AL_CASES:
+        rows = ""
+        for pay in [2156880, 2500000, 3000000, 3500000, 4000000, 5000000]:
+            hourly = pay / 209
+            daily = hourly * 8
+            tot = daily * d
+            cls = ' class="row-accent"' if pay == 3000000 else ""
+            rows += (
+                f'<tr{cls}><td>{won(pay)}{" (2026 최저)" if pay == 2156880 else ""}</td>'
+                f'<td class="num">{won(hourly)}</td>'
+                f'<td class="num">{won(daily)}</td>'
+                f'<td class="num">{won(tot)}</td></tr>'
+            )
+        faq_h, faq_s = faq_html_and_schema([
+            (f"{label}을 돈으로 받으면 대략 얼마인가요?", f"2026년 최저월급({won(RATES['min_monthly_209'])}) 기준 {won((RATES['min_monthly_209']/209)*8*d)}, 월 300만 원 기준 약 {won((3000000/209)*8*d)}(세전)입니다."),
+            ("퇴사 시 남은 연차수당도 14일 이내에 받아야 하나요?", "네. 퇴직으로 인해 사용하지 못한 연차는 퇴직일로부터 14일 이내에 퇴직금·미지급 임금과 함께 정산하는 것이 원칙입니다."),
+        ])
+        others = [(ol, "월급 구간별 수당표", f"/annual-leave/{os}/") for _, os, ol, _ in AL_CASES if os != slug]
+        save(f"/annual-leave/{slug}/", layout(
+            path=f"/annual-leave/{slug}/",
+            title=f"{label} 수당 계산표 (2026년 월급별)",
+            description=f"{label} 기준 2026년 최저월급~500만 원 구간의 통상시급, 1일치 연차수당, 총 세전 수당 비교표입니다.",
+            active_nav="al",
+            body=f"""
+            {breadcrumb([("홈", "/"), ("연차수당", "/annual-leave/"), (label, f"/annual-leave/{slug}/")])}
+            <div class="page-head"><h1>{e(label)} 수당 계산표 (2026년 기준)</h1><p>{e(note)}</p></div>
+            <div class="highlight-box"><strong>핵심 요약:</strong> 월 300만 원(1일 8시간) 기준 <strong>{e(label)}</strong> 예상 세전 수당은 <strong>{won((3000000/209)*8*d)}</strong>입니다.</div>
+            {al_calc_widget(3000000, d)}
+            <section class="section">
+              <h2>월 통상임금별 {e(label)} 예상 수당표 (세전)</h2>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>월 통상임금</th><th class="num">통상시급(÷209)</th><th class="num">1일 연차수당</th><th class="num">{d}일 총액</th></tr></thead>
+                  <tbody>{rows}</tbody>
+                </table>
+              </div>
+            </section>
+            {faq_h}
+            <section class="section"><h2>다른 미사용 일수 비교</h2>{pill_links(others)}</section>
+            """,
+            extra_head=faq_s,
+        ))
+
+    # ---------------- 7) 연봉·월급 실수령액 허브 + 5개 스포크 ----------------
+    ns_rows = ""
+    for ann, slug, label, _ in NS_CASES:
+        gr = ann / 12
+        tx = max(0.0, gr - 200000)
+        ins = tx * (RATES["np_rate"] + RATES["hi_rate"] + RATES["hi_rate"] * RATES["ltc_ratio_of_hi"] + RATES["ei_rate"])
+        it = est_monthly_tax_py(tx) * 1.1
+        net = gr - ins - it
+        ns_rows += (
+            f'<tr><td><a href="/net-salary/{slug}/"><strong>{e(label)}</strong></a></td>'
+            f'<td class="num">{won(gr)}</td>'
+            f'<td class="num">{won(ins + it)}</td>'
+            f'<td class="num"><strong>{won(net)}</strong></td></tr>'
+        )
+    ns_faq_h, ns_faq_s = faq_html_and_schema([
+        ("2026년 월급 실수령액에서 무엇이 공제되나요?", "국민연금(4.75%), 건강보험(3.595%), 장기요양보험(건강보험료의 13.14%), 고용보험(0.9%), 그리고 근로소득세·지방소득세가 공제됩니다."),
+        ("비과세 식대 20만 원이 있으면 실수령액이 왜 늘어나나요?", "비과세 식대는 세금과 4대보험 계산 대상(과세 급여)에서 제외되므로, 같은 연봉이라도 공제액이 줄어 통장에 들어오는 돈이 늘어납니다."),
+    ])
+    save("/net-salary/", layout(
+        path="/net-salary/",
+        title="2026 연봉·월급 실수령액 계산기 (4대보험 최신 요율)",
+        description="2026년 국민연금 4.75%, 건강보험 3.595% 등 최신 요율로 연봉 3,000만~8,000만 원 월 실수령액을 계산하고 비교합니다.",
+        active_nav="ns",
+        body=f"""
+        {breadcrumb([("홈", "/"), ("연봉·월급 실수령액", "/net-salary/")])}
+        <div class="page-head">
+          <h1>2026 연봉·월급 실수령액 계산기 & 연봉별 요약표</h1>
+          <p>2026년 4대보험 근로자 부담 요율과 간이 소득세(본인 1인·월 비과세 식대 20만 원 기본) 기준으로 월 실수령액을 추정합니다.</p>
+          <div class="meta-line">업데이트 {SITE['updated']} · 부양가족·상여·비과세 항목에 따라 실제 급여명세서와 소폭 차이가 있습니다.</div>
+        </div>
+        {ns_calc_widget(40000000, 200000)}
+        <section class="section">
+          <h2>주요 연봉별 2026년 월 실수령액 요약표 (비과세 20만 원 기준)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>연봉(세전)</th><th class="num">월 세전</th><th class="num">월 공제 합계</th><th class="num">월 예상 실수령</th></tr></thead>
+              <tbody>{ns_rows}</tbody>
+            </table>
+          </div>
+        </section>
+        <section class="section">
+          <h2>연봉별 공제 내역 상세 보기</h2>
+          {pill_links([(label, "4대보험·소득세 항목별 표", f"/net-salary/{slug}/") for _, slug, label, _ in NS_CASES])}
+        </section>
+        {ns_faq_h}
+        """,
+        extra_head=ns_faq_s,
+    ))
+
+    for ann, slug, label, note in NS_CASES:
+        gr = ann / 12
+        tx = max(0.0, gr - 200000)
+        np_ = tx * RATES["np_rate"]
+        hi = tx * RATES["hi_rate"]
+        ltc = hi * RATES["ltc_ratio_of_hi"]
+        ei = tx * RATES["ei_rate"]
+        inc = est_monthly_tax_py(tx)
+        loc = inc * 0.1
+        tot = np_ + hi + ltc + ei + inc + loc
+        net = gr - tot
+        faq_h, faq_s = faq_html_and_schema([
+            (f"{label}의 2026년 월 예상 실수령액은 얼마인가요?", f"월 비과세 식대 20만 원, 본인 1인 기준 세전 {won(gr)}에서 총 {won(tot)}이 공제되어 약 {won(net)} 수준입니다."),
+            ("국민연금과 건강보험은 매년 바뀌나요?", "네. 2026년 기준 국민연금 근로자 부담률은 4.75%, 건강보험 3.595%, 장기요양보험은 건강보험료의 13.14%가 적용됩니다."),
+        ])
+        others = [(ol, "실수령액 상세표", f"/net-salary/{os}/") for _, os, ol, _ in NS_CASES if os != slug]
+        save(f"/net-salary/{slug}/", layout(
+            path=f"/net-salary/{slug}/",
+            title=f"{label} 실수령액·공제 내역표 (2026년 기준)",
+            description=f"{label} 세전 월 {won(gr)}에서 2026년 4대보험과 간이 소득세를 제외한 월 실수령액 {won(net)} 항목별 내역표입니다.",
+            active_nav="ns",
+            body=f"""
+            {breadcrumb([("홈", "/"), ("실수령액", "/net-salary/"), (label, f"/net-salary/{slug}/")])}
+            <div class="page-head"><h1>{e(label)} 실수령액 및 공제 내역 (2026년)</h1><p>{e(note)}</p></div>
+            <div class="highlight-box"><strong>핵심 결론:</strong> 월 세전 <strong>{won(gr)}</strong> → 월 공제 합계 <strong>{won(tot)}</strong> → 예상 실수령액 <strong>{won(net)}</strong> (비과세 20만 원·본인 1인 기준)</div>
+            {ns_calc_widget(ann, 200000)}
+            <section class="section">
+              <h2>{e(label)} 월 공제 항목 상세표</h2>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>공제 항목</th><th class="num">적용 기준</th><th class="num">월 예상 금액</th></tr></thead>
+                  <tbody>
+                    <tr><td>국민연금</td><td class="num">4.75%</td><td class="num">{won(np_)}</td></tr>
+                    <tr><td>건강보험</td><td class="num">3.595%</td><td class="num">{won(hi)}</td></tr>
+                    <tr><td>장기요양보험</td><td class="num">건보의 13.14%</td><td class="num">{won(ltc)}</td></tr>
+                    <tr><td>고용보험</td><td class="num">0.9%</td><td class="num">{won(ei)}</td></tr>
+                    <tr><td>근로소득세 (간편)</td><td class="num">본인 1인</td><td class="num">{won(inc)}</td></tr>
+                    <tr><td>지방소득세</td><td class="num">소득세의 10%</td><td class="num">{won(loc)}</td></tr>
+                    <tr class="row-accent"><td>월 공제 합계</td><td class="num">-</td><td class="num">{won(tot)}</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            {faq_h}
+            <section class="section"><h2>다른 연봉 구간 비교</h2>{pill_links(others)}</section>
+            """,
+            extra_head=faq_s,
+        ))
+
+    # ---------------- 8) 주택 부동산 중개보수 허브 + 5개 스포크 ----------------
+    br_rows = ""
+    for btype, amt, slug, label, _ in BR_CASES:
+        fee, rate, lim = brokerage_fee_py(btype, amt)
+        br_rows += (
+            f'<tr><td><a href="/brokerage/{slug}/"><strong>{e(label)}</strong></a></td>'
+            f'<td class="num">{rate*100:.1f}%</td>'
+            f'<td class="num">{won(fee)}</td>'
+            f'<td class="num">{won(fee * 1.1)}</td></tr>'
+        )
+    br_faq_h, br_faq_s = faq_html_and_schema([
+        ("월세 중개보수 계산 시 거래금액은 어떻게 환산하나요?", "보증금 + (월세 × 100)으로 계산합니다. 다만 이 금액이 5천만 원 미만이면 보증금 + (월세 × 70)으로 다시 환산해 낮은 쪽을 적용합니다."),
+        ("중개보수에 부가가치세 10%가 무조건 붙나요?", "일반과세자 공인중개사무소는 부가세 10%를 별도 청구할 수 있지만, 간이과세자 등은 적용 방식이 다르므로 계약 전 사업자 유형과 부가세 포함 여부를 확인하세요."),
+    ])
+    save("/brokerage/", layout(
+        path="/brokerage/",
+        title="2026 주택 부동산 중개보수(복비) 계산기 & 상한요율표",
+        description="주택 매매·전세·월세 거래금액별 법정 상한요율, 한도액, 부가세 10% 포함 최대 중개보수(복비)를 바로 계산하세요.",
+        active_nav="br",
+        body=f"""
+        {breadcrumb([("홈", "/"), ("부동산 중개보수", "/brokerage/")])}
+        <div class="page-head">
+          <h1>2026 주택 부동산 중개보수(복비) 계산기 & 요율표</h1>
+          <p>매매·전세·월세 금액을 입력하면 법정 상한요율과 최대 중개보수(부가세 별도/포함)를 즉시 계산합니다.</p>
+          <div class="meta-line">기준: 공인중개사법 시행규칙 주택 상한요율표 · 업데이트 {SITE['updated']}</div>
+        </div>
+        {br_calc_widget("lease", 200000000, 0)}
+        <section class="section">
+          <h2>주요 거래금액별 상한 중개보수 요약표</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>거래 사례</th><th class="num">상한요율</th><th class="num">상한 보수(VAT 별도)</th><th class="num">VAT 10% 포함</th></tr></thead>
+              <tbody>{br_rows}</tbody>
+            </table>
+          </div>
+        </section>
+        <section class="section">
+          <h2>거래금액별 상세 기준표 보기</h2>
+          {pill_links([(label, "인접 금액 비교표 포함", f"/brokerage/{slug}/") for _, _, slug, label, _ in BR_CASES])}
+        </section>
+        {br_faq_h}
+        """,
+        extra_head=br_faq_s,
+    ))
+
+    for btype, amt, slug, label, note in BR_CASES:
+        fee, rate, lim = brokerage_fee_py(btype, amt)
+        tname = "매매" if btype == "sale" else "임대차(전세)"
+        offsets = [-50000000, 0, 50000000, 100000000] if amt >= 100000000 else [0, 50000000, 100000000]
+        rows = ""
+        for off in offsets:
+            a = amt + off
+            if a <= 0:
+                continue
+            f, r, l = brokerage_fee_py(btype, a)
+            cls = ' class="row-accent"' if off == 0 else ""
+            rows += (
+                f'<tr{cls}><td>{tname} {a // 10000:,}만 원</td>'
+                f'<td class="num">{r*100:.1f}%</td>'
+                f'<td class="num">{won(f)}</td>'
+                f'<td class="num">{won(f * 1.1)}</td></tr>'
+            )
+        faq_h, faq_s = faq_html_and_schema([
+            (f"{label} 중개보수는 최대 얼마인가요?", f"법정 상한요율 {rate*100:.1f}%가 적용되어 부가세 별도 최대 {won(fee)}, 부가세 10% 포함 최대 {won(fee * 1.1)}입니다."),
+            ("법정 상한요율보다 적게 낼 수도 있나요?", "네. 상한요율은 '최대치'일 뿐 고정 가격이 아니므로, 계약서를 쓰기 전에 중개사와 협의하여 요율을 낮출 수 있습니다."),
+        ])
+        others = [(ol, "상한요율·VAT 비교표", f"/brokerage/{os}/") for _, _, os, ol, _ in BR_CASES if os != slug]
+        save(f"/brokerage/{slug}/", layout(
+            path=f"/brokerage/{slug}/",
+            title=f"{label} 부동산 중개보수(복비) 상한액 ({rate*100:.1f}%)",
+            description=f"{label} 법정 상한요율 {rate*100:.1f}% 기준 최대 중개보수 {won(fee)}(부가세 포함 {won(fee*1.1)})와 인접 금액 비교표입니다.",
+            active_nav="br",
+            body=f"""
+            {breadcrumb([("홈", "/"), ("중개보수", "/brokerage/"), (label, f"/brokerage/{slug}/")])}
+            <div class="page-head"><h1>{e(label)} 중개보수(복비) 계산표 (2026년)</h1><p>{e(note)}</p></div>
+            <div class="highlight-box"><strong>핵심 결론:</strong> 상한요율 <strong>{rate*100:.1f}%</strong> · 부가세 별도 최대 <strong>{won(fee)}</strong> · 부가세 10% 포함 <strong>{won(fee * 1.1)}</strong></div>
+            {br_calc_widget(btype, amt, 0)}
+            <section class="section">
+              <h2>{e(label)} 인접 금액대 중개보수 비교표</h2>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>거래금액</th><th class="num">상한요율</th><th class="num">상한 보수(VAT 별도)</th><th class="num">VAT 10% 포함</th></tr></thead>
+                  <tbody>{rows}</tbody>
+                </table>
+              </div>
+            </section>
+            {faq_h}
+            <section class="section"><h2>다른 거래금액 비교</h2>{pill_links(others)}</section>
+            """,
+            extra_head=faq_s,
+        ))
+
+    # ---------------- 9) 애드센스 필수 신뢰 페이지 3장 ----------------
     save("/about/", layout(
         path="/about/",
         title="사이트 소개",

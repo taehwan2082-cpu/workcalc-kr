@@ -152,10 +152,139 @@
       `</ul>`;
   };
 
+  // 5) 연차수당 계산기
+  window.calcAnnualLeave = function () {
+    const monthlyPay = Math.max(0, numVal("al-monthly", 2500000));
+    const dailyHours = Math.min(8, Math.max(1, numVal("al-hours", 8)));
+    const unusedDays = Math.max(0, numVal("al-days", 5));
+    const out = document.getElementById("al-result");
+    if (!out) return;
+
+    const hourlyOrdinary = monthlyPay / 209;
+    const dailyPay = hourlyOrdinary * dailyHours;
+    const total = dailyPay * unusedDays;
+
+    out.innerHTML =
+      `<div class="calc-result-main">예상 연차수당 ${won(total)} (세전)</div>` +
+      `<ul class="calc-result-detail">` +
+      `<li>간편 통상시급(월 209시간 기준): <strong>${won(hourlyOrdinary)}</strong></li>` +
+      `<li>1일치 연차수당(${dailyHours}시간): <strong>${won(dailyPay)}</strong></li>` +
+      `<li>미사용 연차 <strong>${unusedDays}일</strong> 합계: <strong>${won(total)}</strong></li>` +
+      `<li>※ 실제 통상임금은 고정수당(식대·직책수당 등 포함 여부)에 따라 달라집니다.</li>` +
+      `</ul>`;
+  };
+
+  // 6) 연봉·월급 실수령액 계산기 (2026년 4대보험 + 간이 근로소득세 근사)
+  function estMonthlyIncomeTax(taxableMonthly) {
+    const annual = Math.max(0, taxableMonthly * 12);
+    // 근로소득공제
+    let empDed = 0;
+    if (annual <= 5000000) empDed = annual * 0.7;
+    else if (annual <= 15000000) empDed = 3500000 + (annual - 5000000) * 0.4;
+    else if (annual <= 45000000) empDed = 7500000 + (annual - 15000000) * 0.15;
+    else if (annual <= 100000000) empDed = 12000000 + (annual - 45000000) * 0.05;
+    else empDed = Math.min(20000000, 14750000 + (annual - 100000000) * 0.02);
+
+    const taxBase = Math.max(0, annual - empDed - 1500000); // 본인 기본공제 150만
+    let tax = 0;
+    if (taxBase <= 14000000) tax = taxBase * 0.06;
+    else if (taxBase <= 50000000) tax = 840000 + (taxBase - 14000000) * 0.15;
+    else if (taxBase <= 88000000) tax = 6240000 + (taxBase - 50000000) * 0.24;
+    else if (taxBase <= 150000000) tax = 15360000 + (taxBase - 88000000) * 0.35;
+    else tax = 37060000 + (taxBase - 150000000) * 0.38;
+
+    // 근로소득세액공제 간편 추정
+    const credit = tax <= 1300000 ? tax * 0.55 : 715000 + (tax - 1300000) * 0.3;
+    const capCredit = annual <= 33000000 ? 740000 : (annual <= 70000000 ? 660000 : 500000);
+    const finalAnnualTax = Math.max(0, tax - Math.min(credit, capCredit));
+    return finalAnnualTax / 12;
+  }
+
+  window.calcNetSalary = function () {
+    const annual = Math.max(0, numVal("ns-annual", 40000000));
+    const nontax = Math.max(0, numVal("ns-nontax", 200000));
+    const out = document.getElementById("ns-result");
+    if (!out) return;
+
+    const gross = annual / 12;
+    const taxable = Math.max(0, gross - nontax);
+    const np = taxable * RATES.npRate;
+    const hi = taxable * RATES.hiRate;
+    const ltc = hi * RATES.ltcRatioOfHi;
+    const ei = taxable * RATES.eiRate;
+    const incTax = estMonthlyIncomeTax(taxable);
+    const locTax = incTax * 0.1;
+    const totalDed = np + hi + ltc + ei + incTax + locTax;
+    const net = gross - totalDed;
+
+    out.innerHTML =
+      `<div class="calc-result-main">월 예상 실수령액 ${won(net)}</div>` +
+      `<ul class="calc-result-detail">` +
+      `<li>월 세전 급여: <strong>${won(gross)}</strong> (비과세 ${won(nontax)} 제외 과세 ${won(taxable)})</li>` +
+      `<li>4대보험 합계: <strong>${won(np + hi + ltc + ei)}</strong> (연금 ${won(np)} · 건강 ${won(hi)} · 장기요양 ${won(ltc)} · 고용 ${won(ei)})</li>` +
+      `<li>근로소득세+지방소득세(간편 추정): <strong>${won(incTax + locTax)}</strong> (본인 1인 기준)</li>` +
+      `<li>월 공제 합계: <strong>${won(totalDed)}</strong></li>` +
+      `</ul>`;
+  };
+
+  // 7) 부동산(주택) 중개보수 상한 계산기
+  window.calcBrokerage = function () {
+    const type = document.getElementById("br-type")?.value || "lease";
+    const price = Math.max(0, numVal("br-price", 200000000));
+    const monthly = Math.max(0, numVal("br-monthly", 0));
+    const out = document.getElementById("br-result");
+    if (!out) return;
+
+    let amount = price;
+    let formulaNote = "거래금액 기준";
+    if (type === "lease" && monthly > 0) {
+      amount = price + monthly * 100;
+      formulaNote = `보증금 + 월세×100 = ${won(amount)}`;
+      if (amount < 50000000) {
+        amount = price + monthly * 70;
+        formulaNote = `5천만 원 미만 예외 적용 (보증금 + 월세×70) = ${won(amount)}`;
+      }
+    }
+
+    let rate = 0.004;
+    let limit = null;
+    if (type === "sale") {
+      if (amount < 50000000) { rate = 0.006; limit = 250000; }
+      else if (amount < 200000000) { rate = 0.005; limit = 800000; }
+      else if (amount < 900000000) { rate = 0.004; }
+      else if (amount < 1200000000) { rate = 0.005; }
+      else if (amount < 1500000000) { rate = 0.006; }
+      else { rate = 0.007; }
+    } else {
+      if (amount < 50000000) { rate = 0.005; limit = 200000; }
+      else if (amount < 100000000) { rate = 0.004; limit = 300000; }
+      else if (amount < 600000000) { rate = 0.003; }
+      else if (amount < 1200000000) { rate = 0.004; }
+      else if (amount < 1500000000) { rate = 0.005; }
+      else { rate = 0.006; }
+    }
+
+    const rawFee = amount * rate;
+    const fee = limit ? Math.min(rawFee, limit) : rawFee;
+    const vatFee = fee * 1.1;
+
+    out.innerHTML =
+      `<div class="calc-result-main">상한 중개보수 ${won(fee)} (부가세 별도)</div>` +
+      `<ul class="calc-result-detail">` +
+      `<li>적용 거래금액: <strong>${won(amount)}</strong> (${formulaNote})</li>` +
+      `<li>법정 상한요율: <strong>${(rate * 100).toFixed(1)}%</strong>${limit ? ` (한도액 ${won(limit)} 적용)` : ""}</li>` +
+      `<li>부가세 10% 포함 시(일반과세 중개소): <strong>${won(vatFee)}</strong></li>` +
+      `<li>※ 위 금액은 '상한선'이므로 계약 전 중개사와 협의하여 조정할 수 있습니다.</li>` +
+      `</ul>`;
+  };
+
   document.addEventListener("DOMContentLoaded", function () {
     if (document.getElementById("wh-result")) window.calcWeeklyHoliday();
     if (document.getElementById("sv-result")) window.calcSeverance();
     if (document.getElementById("ue-result")) window.calcUnemployment();
     if (document.getElementById("ft-result")) window.calcFreelance();
+    if (document.getElementById("al-result")) window.calcAnnualLeave();
+    if (document.getElementById("ns-result")) window.calcNetSalary();
+    if (document.getElementById("br-result")) window.calcBrokerage();
   });
 })();
