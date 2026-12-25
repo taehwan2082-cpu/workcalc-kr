@@ -115,6 +115,8 @@ def layout(
   <meta property="og:description" content="{e(description)}" />
   <meta property="og:url" content="{e(canonical)}" />
   <link rel="stylesheet" href="/assets/style.css" />
+  <meta name="naver-site-verification" content="2d41f7faa5e1f8c04302e9bfbd6e63b75023262b" />
+  <meta name="google-site-verification" content="3LmpPuRUX9mgmj9xzq5DsVJu1Qj28d9Sp5U9CudaKcI" />
   {extra_head}
 </head>
 <body>
