@@ -22,8 +22,8 @@ ASSETS = ROOT / "assets"
 SITE = {
     "name": "일터계산소",
     "tagline": "2026년 근로·급여·수당·세금 계산기와 상황별 기준표",
-    "url": "https://taehwan2082-cpu.github.io/workcalc-kr",  # 도메인 구매 후 교체
-    "base_path": "/workcalc-kr",  # 커스텀 도메인 연결 시 "" 로 변경
+    "url": "https://workcalc.co.kr",
+    "base_path": "",
     "email": "taehwan2082@gmail.com",
     "year": 2026,
     "updated": str(date.today()),
@@ -1333,6 +1333,7 @@ def build_all() -> list[str]:
         encoding="utf-8",
     )
     (DIST / ".nojekyll").write_text("", encoding="utf-8")
+    (DIST / "CNAME").write_text("workcalc.co.kr\n", encoding="utf-8")
     return urls
 
 
