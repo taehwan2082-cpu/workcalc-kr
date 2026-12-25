@@ -117,6 +117,8 @@ def layout(
   <link rel="stylesheet" href="/assets/style.css" />
   <meta name="naver-site-verification" content="2d41f7faa5e1f8c04302e9bfbd6e63b75023262b" />
   <meta name="google-site-verification" content="3LmpPuRUX9mgmj9xzq5DsVJu1Qj28d9Sp5U9CudaKcI" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2289474393341453"
+     crossorigin="anonymous"></script>
   {extra_head}
 </head>
 <body>
@@ -1336,6 +1338,7 @@ def build_all() -> list[str]:
     )
     (DIST / ".nojekyll").write_text("", encoding="utf-8")
     (DIST / "CNAME").write_text("workcalc.co.kr\n", encoding="utf-8")
+    (DIST / "ads.txt").write_text("google.com, pub-2289474393341453, DIRECT, f08c47fec0942fa0\n", encoding="utf-8")
     return urls
 
 
