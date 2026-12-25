@@ -116,6 +116,7 @@ def layout(
   <meta property="og:url" content="{e(canonical)}" />
   <link rel="stylesheet" href="/assets/style.css" />
   <meta name="naver-site-verification" content="2d41f7faa5e1f8c04302e9bfbd6e63b75023262b" />
+  <meta name="naver-site-verification" content="91f5e03cc925e0ea0c8c077a98b7240b248d8d5b" />
   <meta name="google-site-verification" content="3LmpPuRUX9mgmj9xzq5DsVJu1Qj28d9Sp5U9CudaKcI" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2289474393341453"
      crossorigin="anonymous"></script>
